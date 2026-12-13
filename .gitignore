@@ -1,0 +1,24 @@
+# 서명 키·비밀번호 — 절대 올리지 않는다
+keystore/
+*.jks
+*.keystore
+pass.txt
+
+# 빌드 산출물
+build/
+dist/
+*.apk
+*.idsig
+*.aab
+
+# 파이썬 캐시
+__pycache__/
+*.pyc
+
+# IDE·OS
+.gradle/
+local.properties
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

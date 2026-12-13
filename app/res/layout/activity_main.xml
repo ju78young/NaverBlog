@@ -1,0 +1,487 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v1.2.0 — 두 겹(FrameLayout) 구조
+  · 뒤 레이어(webLayer): 네이버 스마트에디터 WebView 를 화면 전체 크기로 깔아 둔다.
+    (View.GONE 으로 죽이지 않고 panelLayer 뒤에 두어 실제 레이아웃 크기·뷰포트를 유지)
+  · 앞 레이어(panelLayer): 사용자가 항상 보는 모바일 네이티브 화면(큰 진행률·완료·포기 UI)
+  · webLayer 는 [🔑 로그인]/[👀 웹 화면 보기] 를 눌렀거나 사진 버튼을 직접 눌러야 할 때만 앞으로 온다.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fitsSystemWindows="true">
+
+    <!-- ═══════════ 뒤 레이어: 네이버 웹(스마트에디터) ═══════════ -->
+    <LinearLayout
+        android:id="@+id/webLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/card2"
+        android:orientation="vertical">
+
+        <!-- 웹 화면 막대: 앱으로 돌아가기 / 주소 / 새로고침 / 작성 포기 -->
+        <LinearLayout
+            android:id="@+id/webBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
+
+            <Button
+                android:id="@+id/btnBackToApp"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/btn_ghost"
+                android:minWidth="0dp"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
+                android:text="@string/back_to_app"
+                android:textAllCaps="false"
+                android:textColor="@color/text"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/webTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/web_title"
+                android:textColor="@color/muted"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/btnReload"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:background="@drawable/btn_ghost"
+                android:minWidth="0dp"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
+                android:text="↻"
+                android:textAllCaps="false"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnAbortWeb"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginLeft="4dp"
+                android:background="@drawable/btn_ghost"
+                android:minWidth="0dp"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
+                android:text="@string/abort"
+                android:textAllCaps="false"
+                android:textColor="@color/err"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <WebView
+            android:id="@+id/web"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/card2" />
+    </LinearLayout>
+
+    <!-- ═══════════ 앞 레이어: 앱 화면 ═══════════ -->
+    <LinearLayout
+        android:id="@+id/panelLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/panel"
+        android:orientation="vertical">
+
+        <!-- 상단 바: 앱 이름 + 로그인 상태 + 로그인 버튼 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="12dp"
+            android:paddingRight="10dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="2dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/app_title"
+                android:textColor="@color/text"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/loginStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_status"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:text="@string/login_checking"
+                android:textColor="@color/muted"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/btnLogin"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/btn_ghost"
+                android:minWidth="0dp"
+                android:paddingLeft="9dp"
+                android:paddingRight="9dp"
+                android:text="@string/login"
+                android:textAllCaps="false"
+                android:textColor="@color/text"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 웹 화면 보기(가끔 확인·직접 로그인할 때만) -->
+        <Button
+            android:id="@+id/btnWebView"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginLeft="12dp"
+            android:layout_marginRight="12dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/btn_ghost"
+            android:text="@string/show_web"
+            android:textAllCaps="false"
+            android:textColor="@color/muted"
+            android:textSize="11sp" />
+
+        <ScrollView
+            android:id="@+id/panel"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="10dp">
+
+                <!-- 문서 카드 -->
+                <LinearLayout
+                    style="@style/Card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/card_doc" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnPick"
+                            android:layout_width="wrap_content"
+                            android:layout_height="44dp"
+                            android:background="@drawable/btn_primary"
+                            android:minWidth="0dp"
+                            android:paddingLeft="12dp"
+                            android:paddingRight="12dp"
+                            android:text="@string/pick_docx"
+                            android:textAllCaps="false"
+                            android:textColor="#06170D"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/fileName"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="8dp"
+                            android:layout_weight="1"
+                            android:ellipsize="middle"
+                            android:maxLines="2"
+                            android:text="@string/no_file"
+                            android:textColor="@color/muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/titleInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_log"
+                        android:hint="@string/hint_title"
+                        android:inputType="textMultiLine"
+                        android:maxLines="3"
+                        android:minHeight="50dp"
+                        android:padding="10dp"
+                        android:textColor="@color/text"
+                        android:textColorHint="@color/muted"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/summary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/summary_placeholder"
+                        android:textColor="@color/muted"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/preview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_log"
+                        android:ellipsize="end"
+                        android:maxLines="4"
+                        android:padding="9dp"
+                        android:textColor="#C7CEDA"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- 올리는 방식 -->
+                <LinearLayout
+                    style="@style/Card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/card_mode" />
+
+                    <RadioGroup
+                        android:id="@+id/modeGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/chipDraft"
+                            style="@style/Chip"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:checked="true"
+                            android:text="@string/mode_draft" />
+
+                        <RadioButton
+                            android:id="@+id/chipPrivate"
+                            style="@style/Chip"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/mode_private" />
+
+                        <RadioButton
+                            android:id="@+id/chipPublic"
+                            style="@style/Chip"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/mode_public" />
+                    </RadioGroup>
+
+                    <CheckBox
+                        android:id="@+id/autoPublish"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/auto_publish"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/auto_publish_hint"
+                        android:textColor="@color/muted"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnUpload"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/btn_primary"
+                    android:text="@string/upload"
+                    android:textAllCaps="false"
+                    android:textColor="#06170D"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnSettings"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_ghost"
+                        android:text="@string/settings"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnDiag"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/btn_ghost"
+                        android:text="@string/diag"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnOpenEditor"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="6dp"
+                        android:layout_weight="1.3"
+                        android:background="@drawable/btn_ghost"
+                        android:text="@string/open_editor"
+                        android:textAllCaps="false"
+                        android:textColor="@color/text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- v1.3.0 — 업데이트 확인(GitHub Releases) -->
+                <Button
+                    android:id="@+id/btnUpdate"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/btn_ghost"
+                    android:text="@string/check_update"
+                    android:textAllCaps="false"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- ═══ 진행 중/완료 전용 큰 상태 카드 (화면 아래 고정) ═══ -->
+        <LinearLayout
+            android:id="@+id/runCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="10dp"
+            android:layout_marginRight="10dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_run"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/stepStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="4"
+                android:text="@string/status_idle"
+                android:textColor="@color/text"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/stepDetail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/status_detail_idle"
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
+
+            <ProgressBar
+                android:id="@+id/progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="16dp"
+                android:layout_marginTop="10dp"
+                android:max="100"
+                android:progress="0"
+                android:progressBackgroundTint="@color/line"
+                android:progressTint="@color/naver" />
+
+            <Button
+                android:id="@+id/btnAbortRun"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/btn_danger"
+                android:text="@string/abort_reset"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnOpenPost"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/btn_primary"
+                android:text="@string/open_post"
+                android:textAllCaps="false"
+                android:textColor="#06170D"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/logTail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_log"
+                android:fontFamily="monospace"
+                android:maxLines="3"
+                android:padding="8dp"
+                android:text="@string/log_placeholder"
+                android:textColor="#8FA0B4"
+                android:textSize="9sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

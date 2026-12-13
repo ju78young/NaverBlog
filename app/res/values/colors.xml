@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0E1014</color>
+    <color name="panel">#0F1218</color>
+    <color name="card">#181B22</color>
+    <color name="card2">#12151B</color>
+    <color name="text">#EDF0F4</color>
+    <color name="muted">#9AA3B2</color>
+    <color name="naver">#03C75A</color>
+    <color name="naver_dark">#02A94C</color>
+    <color name="line">#2B313B</color>
+    <color name="warn">#FFB020</color>
+    <color name="err">#FF5D5D</color>
+    <color name="chip_off">#22262E</color>
+</resources>

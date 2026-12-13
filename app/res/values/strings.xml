@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">블로그 업로더</string>
+    <string name="app_title">DOCX → 네이버 블로그</string>
+    <string name="login_checking">로그인 확인 중</string>
+    <string name="pick_docx">📄 DOCX 파일 선택</string>
+    <string name="no_file">선택된 파일 없음</string>
+    <string name="login">🔑 로그인</string>
+    <string name="relogin">🔑 재로그인</string>
+    <string name="upload">🚀 블로그에 올리기</string>
+    <string name="mode_draft">임시저장</string>
+    <string name="mode_private">비공개 발행</string>
+    <string name="mode_public">공개 발행</string>
+    <string name="auto_publish">발행 버튼까지 자동으로 누르기</string>
+    <string name="auto_publish_hint">끄면 발행 직전에 멈춰서 직접 눌러 확인합니다.</string>
+    <string name="settings">⚙ 설정</string>
+    <string name="diag">🧪 진단</string>
+    <string name="open_editor">글쓰기 열기</string>
+    <string name="show_web">👀 웹 화면 보기 (에디터 직접 확인·로그인)</string>
+    <string name="back_to_app">← 앱으로 돌아가기</string>
+    <string name="abort">⏹ 작성 포기</string>
+    <string name="abort_reset">⏹ 작성 포기 · 초기화</string>
+    <string name="open_post">🎉 블로그에서 확인하기</string>
+    <string name="web_title">네이버 블로그 화면</string>
+    <string name="card_doc">문서</string>
+    <string name="card_mode">올리는 방식</string>
+    <string name="hint_title">제목</string>
+    <string name="summary_placeholder">파일을 선택하면 제목·문단·사진을 자동으로 뽑습니다.</string>
+    <string name="status_idle">준비됨</string>
+    <string name="status_detail_idle">문서를 고르고 올리기를 누르면 자동으로 채웁니다.</string>
+    <string name="status_ready">문서 준비 완료 — 제목을 확인하고 올리세요</string>
+    <string name="log_placeholder">로그가 여기에 표시됩니다.</string>
+    <string name="check_update">🔄 업데이트 확인</string>
+</resources>
