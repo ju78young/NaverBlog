@@ -1,9 +1,5 @@
 name: PC 블로그 복사기 (Windows exe) 빌드
 
-# 주의: 이 워크플로는 릴리즈(releases)를 만들지 않는다.
-# 안드로이드 앱(NaverBlogPoster)이 releases/latest 에서 .apk 를 찾아 업데이트하므로
-# latest 릴리즈를 건드리면 앱 업데이트가 깨진다. 결과물은 아티팩트로만 올린다.
-
 on:
   workflow_dispatch:
   push:
@@ -36,7 +32,7 @@ jobs:
         run: python -m unittest discover -s pc-helper/tests -p "test_*.py" -v
 
       - name: exe 빌드
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name NaverBlogHelper --icon pc-helper/assets/app.ico --version-file pc-helper/ver_info.txt --collect-all tkinterdnd2 --collect-data docx --distpath pc-helper/dist --workpath pc-helper/build --specpath pc-helper/build pc-helper/app.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name NaverBlogHelper --icon pc-helper/assets/app.ico --version-file pc-helper/ver_info.txt --collect-all tkinterdnd2 --collect-data docx --distpath pc-helper/dist --workpath pc-helper/build pc-helper/app.py
 
       - name: 자체 점검 (만들어진 exe 실행)
         run: |
