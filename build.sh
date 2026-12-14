@@ -8,7 +8,7 @@ SDK=/workspace/.android-tools/sdk
 JAVA_HOME_DIR=/workspace/.android-tools/jdk-17.0.21.1+2
 BT=$SDK/build-tools/34.0.0
 AJAR=$SDK/platforms/android-34/android.jar
-OUT="${1:-/workspace/downloads/NaverBlogPoster-v1.3.1.apk}"
+OUT="${1:-/workspace/downloads/NaverBlogPoster-v1.3.2.apk}"
 
 export JAVA_HOME=$JAVA_HOME_DIR
 export PATH=$JAVA_HOME/bin:$PATH
@@ -27,7 +27,7 @@ echo "== 2. 리소스 링크 + assets =="
   --java ../build/apk/gen \
   -A assets \
   --min-sdk-version 23 --target-sdk-version 34 \
-  --version-code 27 --version-name 1.3.1 \
+  --version-code 28 --version-name 1.3.2 \
   --auto-add-overlay \
   ../build/apk/res.zip
 
@@ -67,6 +67,10 @@ mkdir -p "$ROOT/keystore"
 # 서명 비밀번호는 저장소에 올리지 않는다 — KS_PASS 환경변수나 keystore/pass.txt(git 제외)에서 읽는다.
 if [ -z "$KS_PASS" ] && [ -f "$PASSFILE" ]; then
   KS_PASS=$(head -n1 "$PASSFILE")
+fi
+if [ -z "$KS_PASS" ] && [ -f "$KS" ]; then
+  echo "오류: 기존 서명 키($KS)의 비밀번호가 없습니다. KS_PASS 환경변수로 전달하세요." >&2
+  exit 1
 fi
 if [ -z "$KS_PASS" ]; then
   KS_PASS=$(python3 -c "import secrets;print(secrets.token_urlsafe(18))")

@@ -160,9 +160,8 @@ public final class DocxParser {
         } finally {
             try { zip.close(); } catch (IOException ignored) { }
         }
-        if (doc.title == null || doc.title.trim().isEmpty()) {
-            doc.title = cleanTitle(fallbackTitle(docxFile.getName()));
-        }
+        doc.title = cleanTitle(fallbackTitle(docxFile.getName()));
+        doc.warnings.add("제목은 파일명으로 했습니다: " + doc.title);
         return doc;
     }
 
@@ -187,7 +186,7 @@ public final class DocxParser {
             Doc doc = parse(tmp, imageDir);
             if (displayName != null && !displayName.trim().isEmpty()) {
                 doc.sourceName = displayName;
-                if (doc.title == null || doc.title.trim().isEmpty()) doc.title = fallbackTitle(displayName);
+                doc.title = cleanTitle(fallbackTitle(displayName));
             }
             return doc;
         } finally {
@@ -219,18 +218,8 @@ public final class DocxParser {
         List<Block> raw = new ArrayList<Block>();
         collectBlocks(body, ctx, raw, numbering);
 
-        // 제목 정하기 + 제목으로 쓴 문단은 본문에서 제외
-        int titleIdx = pickTitleIndex(raw, coreTitle);
-        if (titleIdx >= 0) {
-            Block tb = raw.get(titleIdx);
-            doc.title = cleanTitle(tb.plainText());
-            if (doc.title.isEmpty()) doc.title = tb.plainText().trim();
-            if (doc.title.length() > 200) doc.title = doc.title.substring(0, 200);
-            raw.remove(titleIdx);
-            doc.warnings.add("문서 첫 부분에서 제목을 뽑았습니다: " + doc.title);
-        } else if (coreTitle != null && !coreTitle.trim().isEmpty()) {
-            doc.title = cleanTitle(coreTitle);
-        }
+        // 제목은 무조건 파일명으로 한다 (본문에서 제목을 뽑지 않음).
+        // 제목은 parse()에서 파일명으로 채우고, 본문 문단은 전부 그대로 둔다.
 
         if (raw.isEmpty() && doc.images.isEmpty()) {
             doc.warnings.add("본문에서 글자나 사진을 찾지 못했습니다.");
@@ -518,23 +507,34 @@ public final class DocxParser {
                 if ("title".equals(s) || s.contains("제목")) return i;
             }
         }
-        for (int i = 0; i < blocks.size(); i++) {
-            Block b = blocks.get(i);
-            if (b.type == TYPE_HEADING && b.headingLevel == 1) return i;
-        }
-        // 첫 문단: 짧으면 제목, 80자를 넘으면 본문의 첫 줄로 본다
+        // 문서 첫 줄이 짧으면 그게 제목이다(번호 소제목 제외). 뒤쪽 소제목보다 첫 줄을 우선한다.
         for (int i = 0; i < blocks.size(); i++) {
             Block b = blocks.get(i);
             if (b.type == TYPE_IMAGE) continue;
             if (b.type == TYPE_PARAGRAPH || b.type == TYPE_HEADING) {
                 String t = b.plainText().trim();
                 if (t.isEmpty()) continue;
-                if (t.length() > 80 || t.contains("\n")) return -1;
-                return i;
+                if (t.length() <= 80 && !t.contains("\n") && !isNumberedHeading(t)) return i;
+                break;   // 첫 줄이 길거나 번호 소제목이면 아래 큰 제목 후보를 본다
             }
-            return -1;
+            break;
+        }
+        // 앞부분(처음 10개 블록 안)의 큰 제목 — 번호 소제목은 제외, 뒤쪽 "출처" 같은 제목은 안 잡는다.
+        for (int i = 0; i < Math.min(blocks.size(), 10); i++) {
+            Block b = blocks.get(i);
+            if (b.type == TYPE_HEADING && b.headingLevel == 1
+                    && !isNumberedHeading(b.plainText())) return i;
         }
         return -1;
+    }
+
+    /** "1. …", "2) …", "제3장 …" 처럼 번호가 붙은 소제목인지. */
+    static boolean isNumberedHeading(String text) {
+        if (text == null) return false;
+        String t = text.trim();
+        return t.matches("^\\d{1,3}\\s*[.)]\\s*\\S.*")
+                || t.matches("^제\\s*\\d{1,3}\\s*(장|절|편|부)\\b.*")
+                || t.matches("^[①-⑳]\\s*\\S.*");
     }
 
     /** 제목 앞의 '제목:' 같은 머리표와 따옴표를 떼고 첫 줄만 남긴다. */

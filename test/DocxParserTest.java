@@ -50,12 +50,12 @@ public class DocxParserTest {
     static void testTitleAndCounts() {
         try {
             DocxParser.Doc doc = parseFull();
-            check("제목 추출", "정관 자택 보일러 점검기", doc.title);
+            check("제목은 파일명", "test_full", doc.title);
             check("사진 수", 2, doc.images.size());
             check("표 수", 1, doc.tableCount);
             check("목록 수", 5, doc.listItemCount);
-            check("소제목 수", 1, doc.headingCount);
-            check("본문 문단 수", 8, doc.paragraphCount); // p1 + 목록5 + 소제목1 + 마지막 문단
+            check("소제목 수", 2, doc.headingCount); // 문서 제목 문단 + 소제목
+            check("본문 문단 수", 9, doc.paragraphCount); // 제목 문단 + p1 + 목록5 + 소제목1 + 마지막 문단
             checkTrue("요약 문자열", doc.summary().contains("사진 2"));
         } catch (Exception e) {
             fail("testTitleAndCounts", e);
@@ -66,6 +66,7 @@ public class DocxParserTest {
         try {
             DocxParser.Doc doc = parseFull();
             int[] expect = {
+                    DocxParser.TYPE_HEADING,     // 문서 제목 문단(본문에 그대로 남음)
                     DocxParser.TYPE_PARAGRAPH,   // 첫 문단(굵게/기울임)
                     DocxParser.TYPE_IMAGE,       // 이미지1
                     DocxParser.TYPE_LIST, DocxParser.TYPE_LIST, DocxParser.TYPE_LIST,
@@ -79,10 +80,10 @@ public class DocxParserTest {
             for (int i = 0; i < Math.min(expect.length, doc.blocks.size()); i++) {
                 check("블록 " + i + " 종류", expect[i], doc.blocks.get(i).type);
             }
-            checkTrue("첫 문단 텍스트", doc.blocks.get(0).plainText().startsWith("첫 문단입니다."));
+            checkTrue("첫 문단 텍스트", doc.blocks.get(1).plainText().startsWith("첫 문단입니다."));
             checkTrue("마지막 문단 텍스트", doc.blocks.get(doc.blocks.size() - 1).plainText().contains("사진 아래 설명"));
-            check("이미지1 순번", 1, doc.blocks.get(1).image.index);
-            check("이미지2 순번", 2, doc.blocks.get(9).image.index);
+            check("이미지1 순번", 1, doc.blocks.get(2).image.index);
+            check("이미지2 순번", 2, doc.blocks.get(10).image.index);
         } catch (Exception e) {
             fail("testBlockOrder", e);
         }
@@ -91,7 +92,7 @@ public class DocxParserTest {
     static void testSpanFormatting() {
         try {
             DocxParser.Doc doc = parseFull();
-            DocxParser.Block p = doc.blocks.get(0);
+            DocxParser.Block p = doc.blocks.get(1);
             String bold = null, italic = null;
             for (DocxParser.Span s : p.spans) {
                 if (s.bold) bold = s.text;
@@ -155,8 +156,8 @@ public class DocxParserTest {
             checkTrue("첫 사진 캐시 저장", new File(dir, "img_001.png").isFile());
             checkTrue("둘째 사진 캐시 저장", new File(dir, "img_002.jpg").isFile());
             checkTrue("저장 파일 바이트 일치", Arrays.equals(src1, readAll(new File(dir, "img_001.png"))));
-            check("문서 순서 = 사진 순서", doc.blocks.get(1).image.fileName, doc.images.get(0).fileName);
-            check("문서 순서 = 사진 순서2", doc.blocks.get(9).image.fileName, doc.images.get(1).fileName);
+            check("문서 순서 = 사진 순서", doc.blocks.get(2).image.fileName, doc.images.get(0).fileName);
+            check("문서 순서 = 사진 순서2", doc.blocks.get(10).image.fileName, doc.images.get(1).fileName);
             deleteTree(dir);
         } catch (Exception e) {
             fail("testImagesBytesAndOrder", e);
@@ -166,10 +167,10 @@ public class DocxParserTest {
     static void testPlainDocTitleFallback() {
         try {
             DocxParser.Doc doc = DocxParser.parse(new File(fixtures, "test_plain.docx"), null);
-            check("첫 문단이 제목", "일반 문서 제목", doc.title);
-            check("본문 문단 2개", 2, doc.blocks.size());
+            check("제목은 파일명", "test_plain", doc.title);
+            check("본문 문단 3개", 3, doc.blocks.size());
             check("사진 없음", 0, doc.images.size());
-            check("본문 첫 줄", "본문 첫째 줄", doc.blocks.get(0).plainText());
+            check("본문 첫 줄", "일반 문서 제목", doc.blocks.get(0).plainText());
         } catch (Exception e) {
             fail("testPlainDocTitleFallback", e);
         }
@@ -178,8 +179,8 @@ public class DocxParserTest {
     static void testTitlePrefixCleanup() {
         try {
             DocxParser.Doc doc = DocxParser.parse(new File(fixtures, "test_prefix.docx"), null);
-            check("제목 머리표 제거", "접두어 문서 제목", doc.title);
-            check("본문은 그대로", 1, doc.blocks.size());
+            check("제목은 파일명", "test_prefix", doc.title);
+            check("본문은 그대로", 2, doc.blocks.size());
         } catch (Exception e) {
             fail("testTitlePrefixCleanup", e);
         }
@@ -270,7 +271,7 @@ public class DocxParserTest {
             DocxParser.Doc doc = parseFull();
             boolean hasTitleWarning = false;
             for (String w : doc.warnings) if (w.contains("제목")) hasTitleWarning = true;
-            checkTrue("제목 추출 안내 남김", hasTitleWarning);
+            checkTrue("제목 안내 남김", hasTitleWarning);
         } catch (Exception e) {
             fail("testMissingImageFileRecordedAsWarning", e);
         }

@@ -80,6 +80,8 @@ public class Uploader {
     private boolean titleMissing;
     private int statsFails;
     private int imgTapRetries;
+    /** 업로드 대기 시간 초과 뒤 재확인·재시도 횟수 (사진마다 초기화). */
+    private int imgTimeoutRetries;
     private long imgTapAt;
     private int totalText, totalImages;
     /** 글쓰기 화면이 아닌 곳(예: www.naver.com)에 멈춰 있을 때 한 번만 다시 여는 플래그. */
@@ -147,6 +149,7 @@ public class Uploader {
         titleMissing = false;
         statsFails = 0;
         imgTapRetries = 0;
+        imgTimeoutRetries = 0;
         imgTapAt = 0;
         editorReloadTried = false;
         lastWaitLogAt = 0;
@@ -174,7 +177,8 @@ public class Uploader {
 
     /**
      * WebView 파일 선택창이 열릴 때 호출. 사진 단계에서만 대기 중인 사진을 순서대로 넘긴다.
-     * multiple 이면 지금 묶음의 남은 사진을 한 번에 넘긴다.
+     * 선택창이 여러 장(multiple)을 받아도 무조건 1장만 넘긴다 — 여러 장을 한 번에 넘기면
+     * 업로드가 끝나지 않아 시간 초과가 나고 뒤 본문까지 실패한 적이 있다(v1.3.2).
      */
     public Uri[] onChooserRequested(boolean multiple) {
         if (!running || images.isEmpty()) return null;
@@ -186,15 +190,10 @@ public class Uploader {
             Diag.log("자동", "이미 사진을 넘겼습니다 — 두 번째 선택창 무시(중복 업로드 방지)");
             return null;
         }
-        ContentBuilder.Segment seg = currentSegment();
-        int remain = seg == null ? 1 : Math.max(1, seg.images.size() - segImgDone);
-        int n = multiple ? Math.min(remain, images.size()) : 1;
-        Uri[] out = new Uri[n];
-        java.util.Iterator<Uri> it = images.iterator();
-        for (int i = 0; i < n; i++) out[i] = it.next();
+        Uri[] out = new Uri[]{images.peek()};
         chooserSeen = true;
-        delivered = n;
-        Diag.log("자동", "파일 선택창 → 사진 " + n + "장 전달: " + out[0].getLastPathSegment());
+        delivered = 1;
+        Diag.log("자동", "파일 선택창 → 사진 1장 전달: " + out[0].getLastPathSegment());
         return out;
     }
 
@@ -393,7 +392,7 @@ public class Uploader {
                         if (now > baseImages) {
                             Diag.log("자동", "사진 " + (doneImages + 1) + "장 올라감 (사진 요소 " + now + "개)");
                             phase = PH_IMG_CONFIRM;
-                            schedule(delivered > 1 ? 2500 : 300);
+                            schedule(300);
                             return;
                         }
                         if (!chooserSeen && SystemClock.uptimeMillis() - imgTapAt > 3800) {
@@ -408,8 +407,24 @@ public class Uploader {
                             return;
                         }
                         if (past()) {
-                            Diag.log("자동", "사진 업로드 대기 시간 초과 — 다음으로 넘어갑니다.");
-                            finishImage(false);
+                            // 포기하기 전에 한 번 더 기다려 상태를 재확인하고, 그래도 안 되면
+                            // 같은 사진을 처음부터 한 번 재시도한다(기준값을 다시 잡아 중복 방지).
+                            if (chooserSeen && imgTimeoutRetries == 0) {
+                                imgTimeoutRetries = 1;
+                                deadline = SystemClock.uptimeMillis() + 35000;
+                                Diag.log("자동", "사진 업로드 대기 시간 초과 — 상태 다시 확인하며 35초 더 기다립니다.");
+                                schedule(900);
+                            } else if (chooserSeen && imgTimeoutRetries == 1) {
+                                imgTimeoutRetries = 2;
+                                chooserSeen = false;
+                                delivered = 0;
+                                Diag.log("자동", "사진이 아직 안 올라갔습니다 — 같은 사진을 처음부터 재시도합니다.");
+                                phase = PH_SEG_STATS;
+                                schedule(400);
+                            } else {
+                                Diag.log("자동", "사진 업로드 대기 시간 초과 — 다음으로 넘어갑니다.");
+                                finishImage(false);
+                            }
                             return;
                         }
                         schedule(900);
@@ -654,6 +669,7 @@ public class Uploader {
         ContentBuilder.Segment seg = plan.segments.get(segIdx);
         phase = PH_SEG_STATS;
         if (seg.isImage()) {
+            imgTimeoutRetries = 0;
             status("사진 " + (doneImages + 1) + "/" + totalImages + " 올리는 중…", percent());
             Diag.log("자동", "사진 단계 — " + imgName());
         } else if (!seg.hasText()) {

@@ -120,7 +120,7 @@ public class MainActivity extends Activity {
                 if (logTail != null) logTail.setText(Diag.tailText(3));
             }
         });
-        String ver = "1.3.1";
+        String ver = "1.3.2";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
@@ -763,7 +763,7 @@ public class MainActivity extends Activity {
     private void bindDoc(DocxParser.Doc d) {
         d.title = d.title == null ? "" : d.title;
         doc = d;
-        plan = ContentBuilder.build(d, settings.groupImages() ? 3 : 1);
+        plan = ContentBuilder.build(d, 1);   // 사진은 무조건 1장씩 개별 업로드 (v1.3.2)
         fileName.setText(d.sourceName);
         titleInput.setText(d.title);
         summary.setText(d.summary() + (d.warnings.isEmpty() ? "" : " · 안내 " + d.warnings.size() + "건"));
@@ -1016,17 +1016,12 @@ public class MainActivity extends Activity {
         else mobile.setChecked(true);
         box.addView(modes);
 
-        final CheckBox group = new CheckBox(this);
-        group.setText("사진 여러 장을 한 번에 올리기");
-        group.setChecked(settings.groupImages());
-        box.addView(group);
-
         TextView note = new TextView(this);
         note.setTextSize(11);
         note.setTextColor(Color.parseColor("#9AA3B2"));
         note.setText("· PC 화면은 표·목록 서식이 그대로 살아나고, 모바일 화면은 글이 커서 보기 편합니다.\n"
                 + "· 어느 쪽이든 에디터 화면은 뒤로 숨겨지고 앞에는 진행률만 보입니다.\n"
-                + "· 사진을 한 번에 올리면 네이버가 '콜라주/개별' 선택창을 띄워 순서가 흐트러질 수 있습니다.\n"
+                + "· 사진은 한 장씩 개별로 올립니다(여러 장 한 번에 올리면 업로드가 멈출 수 있어요).\n"
                 + "· 현재 버전 v" + appVersion + " — 새 버전은 GitHub Releases 에서 받아 [🔄 업데이트 확인]으로 설치합니다.");
         box.addView(note);
 
@@ -1041,7 +1036,6 @@ public class MainActivity extends Activity {
                     public void onClick(android.content.DialogInterface dialog, int which) {
                         settings.setBlogId(blogId.getText().toString().trim());
                         settings.setPcMode(pc.isChecked());
-                        settings.setGroupImages(group.isChecked());
                         if (busy()) return;   // 입력 중에는 설정만 저장하고 화면은 그대로 둔다
                         applyUserAgent();
                         loadStartPage();
