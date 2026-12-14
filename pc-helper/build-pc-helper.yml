@@ -35,8 +35,11 @@ jobs:
       - name: 단위 테스트 (파싱·CF_HTML 오프셋)
         run: python -m unittest discover -s pc-helper/tests -p "test_*.py" -v
 
+      # 주의: --specpath 를 주면 .spec 안의 상대경로가 spec 파일 위치 기준으로 풀려서
+      # pc-helper/ver_info.txt 를 찾지 못한다(pc-helper/build/pc-helper/ver_info.txt).
+      # 그래서 .spec 은 저장소 루트(cwd)에 만들고, 경로는 모두 루트 기준 그대로 둔다.
       - name: exe 빌드
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name NaverBlogHelper --icon pc-helper/assets/app.ico --version-file pc-helper/ver_info.txt --collect-all tkinterdnd2 --collect-data docx --distpath pc-helper/dist --workpath pc-helper/build --specpath pc-helper/build pc-helper/app.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name NaverBlogHelper --icon pc-helper/assets/app.ico --version-file pc-helper/ver_info.txt --collect-all tkinterdnd2 --collect-data docx --distpath pc-helper/dist --workpath pc-helper/build pc-helper/app.py
 
       - name: 자체 점검 (만들어진 exe 실행)
         run: |
