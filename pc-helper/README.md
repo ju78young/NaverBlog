@@ -47,7 +47,7 @@
 
 ## 3. 점검
 
-- 단위 테스트: `python -m unittest discover -s pc-helper/tests -v` (파싱·HTML·CF_HTML 42개)
+- 단위 테스트: `python -m unittest discover -s pc-helper/tests -v` (파싱·HTML·CF_HTML 46개)
 - GUI 스모크(리눅스 개발환경): `sh pc-helper/tests/run_gui_xvfb.sh <출력폴더> 900x760`
 - 자체 점검: `python app.py --selftest --docx sample.docx --out selftest.txt`
 

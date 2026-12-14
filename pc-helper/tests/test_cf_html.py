@@ -118,3 +118,104 @@ class ClipboardGuardTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _FakeCtypes:
+    def __init__(self):
+        self.moved = []
+
+    def memmove(self, dst, src, n):
+        self.moved.append((dst, bytes(src)[:n]))
+
+    def memset(self, dst, val, n):
+        pass
+
+
+class _FakeKernel:
+    def __init__(self):
+        self.allocated = []
+        self.freed = []
+
+    def GlobalAlloc(self, flags, size):
+        h = 1000 + len(self.allocated)
+        self.allocated.append((h, size))
+        return h
+
+    def GlobalLock(self, h):
+        return 5000 + h
+
+    def GlobalUnlock(self, h):
+        return 1
+
+    def GlobalFree(self, h):
+        self.freed.append(h)
+        return 0
+
+
+class _FakeUser:
+    def __init__(self, fail_fmt=None):
+        self.set = []
+        self.emptied = 0
+        self.closed = 0
+        self.fail_fmt = fail_fmt
+
+    def EmptyClipboard(self):
+        self.emptied += 1
+        return 1
+
+    def SetClipboardData(self, fmt, handle):
+        if self.fail_fmt == fmt:
+            return 0
+        self.set.append((fmt, handle))
+        return handle
+
+    def CloseClipboard(self):
+        self.closed += 1
+        return 1
+
+
+class ClipboardWriteOrderTest(unittest.TestCase):
+    """윈도우 없이 클립보드에 넣는 순서·실패 처리를 확인한다."""
+
+    def test_html_then_text(self):
+        ct, user, kern = _FakeCtypes(), _FakeUser(), _FakeKernel()
+        payloads = [(49161, cf_html.build_cf_html("<p>본문</p>")),
+                    (cf_html.CF_UNICODETEXT, "본문".encode("utf-16-le") + b"\x00\x00")]
+        cf_html._put_formats(ct, user, kern, payloads)
+        self.assertEqual(user.emptied, 1)
+        self.assertEqual([f for f, _ in user.set], [49161, cf_html.CF_UNICODETEXT])
+        self.assertEqual(len(ct.moved), 2)
+        # 넣은 바이트가 그대로 memmove 로 넘어갔는지
+        self.assertEqual(ct.moved[0][1], payloads[0][1])
+
+    def test_failure_frees_handle(self):
+        ct, user, kern = _FakeCtypes(), _FakeUser(fail_fmt=cf_html.CF_UNICODETEXT), _FakeKernel()
+        payloads = [(49161, b"<html>"), (cf_html.CF_UNICODETEXT, b"\x00\x00")]
+        with self.assertRaises(cf_html.ClipboardError):
+            cf_html._put_formats(ct, user, kern, payloads)
+        self.assertEqual(kern.freed, [1001], "실패한 핸들은 메모리를 돌려줘야 한다")
+
+    def test_open_clipboard_retries_then_gives_up(self):
+        class Busy:
+            def __init__(self):
+                self.calls = 0
+
+            def OpenClipboard(self, hwnd):
+                self.calls += 1
+                return 0
+
+        busy = Busy()
+        old = cf_html.OPEN_RETRY_SLEEP
+        cf_html.OPEN_RETRY_SLEEP = 0
+        try:
+            self.assertFalse(cf_html._open_clipboard(busy))
+        finally:
+            cf_html.OPEN_RETRY_SLEEP = old
+        self.assertEqual(busy.calls, cf_html.OPEN_RETRIES)
+
+    def test_open_clipboard_succeeds(self):
+        class Ok:
+            def OpenClipboard(self, hwnd):
+                return 1
+
+        self.assertTrue(cf_html._open_clipboard(Ok()))

@@ -199,43 +199,58 @@ def _global_from_bytes(ctypes, kernel32, data: bytes):
     return handle
 
 
+def _open_clipboard(user32) -> bool:
+    for _ in range(OPEN_RETRIES):
+        if user32.OpenClipboard(None):
+            return True
+        time.sleep(OPEN_RETRY_SLEEP)
+    return False
+
+
+def _put_formats(ctypes, user32, kernel32, payloads) -> None:
+    if not user32.EmptyClipboard():
+        raise ClipboardError("클립보드를 비우지 못했습니다.")
+    for fmt, payload in payloads:
+        handle = _global_from_bytes(ctypes, kernel32, payload)
+        if not user32.SetClipboardData(fmt, handle):
+            kernel32.GlobalFree(handle)
+            raise ClipboardError("클립보드에 자료를 넣지 못했습니다.")
+        # 성공하면 메모리 소유권은 윈도우로 넘어간다 (직접 해제하지 않는다)
+
+
+def _write_windows(fragment_html: str | None, plain_text: str,
+                   source_url: str | None = None) -> None:
+    ctypes, user32, kernel32 = _load_win32()
+    payloads = []
+    if fragment_html is not None:
+        cf_html = user32.RegisterClipboardFormatW("HTML Format")
+        if not cf_html:
+            raise ClipboardError("HTML 형식을 클립보드에 등록하지 못했습니다.")
+        payloads.append((cf_html, build_cf_html(fragment_html, source_url)))
+    payloads.append((CF_UNICODETEXT, (plain_text or "").encode("utf-16-le") + b"\x00\x00"))
+
+    if not _open_clipboard(user32):
+        raise ClipboardError(
+            "다른 프로그램이 클립보드를 쓰고 있어 복사하지 못했습니다.\n"
+            "잠시 뒤 다시 눌러 주세요."
+        )
+    try:
+        _put_formats(ctypes, user32, kernel32, payloads)
+    finally:
+        user32.CloseClipboard()
+
+
 def write_windows_clipboard(fragment_html: str, plain_text: str,
                             source_url: str | None = None) -> None:
     """CF_HTML + CF_UNICODETEXT 를 한 번에 넣는다 (윈도우 전용)."""
     if not sys.platform.startswith("win"):
         raise ClipboardError("이 기능은 윈도우에서만 동작합니다.")
-
-    ctypes, user32, kernel32 = _load_win32()
-    cf_html = user32.RegisterClipboardFormatW("HTML Format")
-    if not cf_html:
-        raise ClipboardError("HTML 형식을 클립보드에 등록하지 못했습니다.")
-    data = build_cf_html(fragment_html, source_url)
-
-    opened = False
-    for _ in range(OPEN_RETRIES):
-        if user32.OpenClipboard(None):
-            opened = True
-            break
-        time.sleep(OPEN_RETRY_SLEEP)
-    if not opened:
-        raise ClipboardError(
-            "다른 프로그램이 클립보드를 쓰고 있어 복사하지 못했습니다.\n"
-            "잠시 뒤 다시 눌러 주세요."
-        )
-
-    text_bytes = (plain_text or "").encode("utf-16-le") + b"\x00\x00"
-    handles = []
     try:
-        if not user32.EmptyClipboard():
-            raise ClipboardError("클립보드를 비우지 못했습니다.")
-        for fmt, payload in ((cf_html, data), (CF_UNICODETEXT, text_bytes)):
-            handle = _global_from_bytes(ctypes, kernel32, payload)
-            if not user32.SetClipboardData(fmt, handle):
-                kernel32.GlobalFree(handle)
-                raise ClipboardError("클립보드에 자료를 넣지 못했습니다.")
-            handles.append(handle)  # 소유권은 윈도우로 넘어간다
-    finally:
-        user32.CloseClipboard()
+        _write_windows(fragment_html, plain_text, source_url)
+    except ClipboardError:
+        raise
+    except Exception as exc:  # 윈도우 API 호출이 예상 밖으로 실패한 경우
+        raise ClipboardError(f"클립보드에 넣지 못했습니다. ({exc})") from exc
 
 
 def copy_html(fragment_html: str, plain_text: str, root=None,
@@ -259,27 +274,12 @@ def copy_text(plain_text: str, root=None) -> str:
     """제목처럼 글자만 복사한다."""
     text = plain_text or ""
     if sys.platform.startswith("win"):
-        ctypes, user32, kernel32 = _load_win32()
-        opened = False
-        for _ in range(OPEN_RETRIES):
-            if user32.OpenClipboard(None):
-                opened = True
-                break
-            time.sleep(OPEN_RETRY_SLEEP)
-        if not opened:
-            raise ClipboardError(
-                "다른 프로그램이 클립보드를 쓰고 있어 복사하지 못했습니다.\n잠시 뒤 다시 눌러 주세요."
-            )
         try:
-            if not user32.EmptyClipboard():
-                raise ClipboardError("클립보드를 비우지 못했습니다.")
-            data = text.encode("utf-16-le") + b"\x00\x00"
-            handle = _global_from_bytes(ctypes, kernel32, data)
-            if not user32.SetClipboardData(CF_UNICODETEXT, handle):
-                kernel32.GlobalFree(handle)
-                raise ClipboardError("클립보드에 글자를 넣지 못했습니다.")
-        finally:
-            user32.CloseClipboard()
+            _write_windows(None, text)
+        except ClipboardError:
+            raise
+        except Exception as exc:
+            raise ClipboardError(f"클립보드에 넣지 못했습니다. ({exc})") from exc
         return "text"
     if root is None:
         raise ClipboardError("복사를 할 수 없습니다.")
