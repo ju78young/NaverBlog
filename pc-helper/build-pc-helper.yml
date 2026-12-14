@@ -1,4 +1,3 @@
-# 이 파일을 .github/workflows/build-pc-helper.yml 로 옮겨 두면 GitHub Actions 가 윈도우 exe 를 빌드합니다.
 name: PC 블로그 복사기 (Windows exe) 빌드
 
 # 주의: 이 워크플로는 릴리즈(releases)를 만들지 않는다.

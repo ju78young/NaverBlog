@@ -436,7 +436,10 @@ def run_selftest(argv: list[str]) -> int:
         nonlocal ok
         try:
             value = fn()
-            lines.append(f"[OK] {name}: {value}")
+            shown = value
+            if name == "docx" and value is not None:
+                shown = f"title={value.title!r} {value.summary()}"
+            lines.append(f"[OK] {name}: {shown}")
             return value
         except Exception as exc:
             ok = False
@@ -457,8 +460,7 @@ def run_selftest(argv: list[str]) -> int:
                                    f"{sorted(cf_html.parse_cf_html(d))}")(cf_html.build_cf_html("<p>한글 점검</p>")))
     if docx_path:
         doc = step("docx", lambda: docx_reader.read_docx(docx_path))
-        if doc:
-            lines.append(f"     title={doc.title!r} summary={doc.summary()}")
+        if doc is not None:
             step("html", lambda: f"{len(html_builder.build_html(doc))} chars")
             step("plain", lambda: f"{len(html_builder.build_plain_text(doc))} chars")
 
