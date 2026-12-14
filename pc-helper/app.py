@@ -418,8 +418,24 @@ class App(tk.Tk):
 
 # ---------------------------------------------------------------- 자체 점검
 
+def _force_utf8_streams() -> None:
+    """콘솔 인코딩이 cp949/cp1252 여도 한글 출력 때문에 죽지 않게 한다.
+
+    창 없는(--windowed) exe 를 파이프로 실행하면 sys.stdout 인코딩이
+    cp1252 로 잡혀 print() 가 UnicodeEncodeError 로 죽는 일이 있다.
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        try:
+            if stream is not None and hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def run_selftest(argv: list[str]) -> int:
     """빌드된 exe 가 제대로 묶였는지 확인한다 (창 없이 실행)."""
+    _force_utf8_streams()
     docx_path = ""
     out_path = ""
     for i, a in enumerate(argv):
@@ -471,7 +487,10 @@ def run_selftest(argv: list[str]) -> int:
                 fh.write(text + "\n")
         except Exception:
             pass
-    print(text)
+    try:
+        print(text)
+    except Exception:
+        pass  # 창 없는 exe 는 콘솔이 없을 수 있다 (결과는 위 파일에 남는다)
     return 0 if ok else 1
 
 
@@ -513,6 +532,7 @@ def _set_dpi_aware() -> None:
 
 
 def main() -> int:
+    _force_utf8_streams()
     argv = list(sys.argv[1:])
     if "--selftest" in argv:
         return run_selftest(argv)

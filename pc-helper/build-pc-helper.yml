@@ -41,12 +41,15 @@ jobs:
       - name: exe 빌드
         run: pyinstaller --noconfirm --clean --onefile --windowed --name NaverBlogHelper --icon pc-helper/assets/app.ico --version-file pc-helper/ver_info.txt --collect-all tkinterdnd2 --collect-data docx --distpath pc-helper/dist --workpath pc-helper/build pc-helper/app.py
 
+      # 주의: 창 없는(--windowed) exe 는 PowerShell 이 `&` 로 실행하면 기다리지 않고
+      # 바로 다음 줄로 넘어간다(selftest.txt 를 읽지 못하고 단계가 깨진다).
+      # Start-Process -Wait 로 끝까지 기다린 뒤 종료코드를 본다.
       - name: 자체 점검 (만들어진 exe 실행)
         run: |
           python pc-helper/tools/make_sample.py sample.docx
-          & "pc-helper\dist\NaverBlogHelper.exe" --selftest --docx sample.docx --out selftest.txt
-          $code = $LASTEXITCODE
-          Get-Content selftest.txt
+          $p = Start-Process -FilePath "pc-helper\dist\NaverBlogHelper.exe" -ArgumentList "--selftest","--docx","sample.docx","--out","selftest.txt" -Wait -PassThru
+          $code = $p.ExitCode
+          Get-Content selftest.txt -Encoding UTF8
           if ($code -ne 0) { Write-Error "selftest failed ($code)"; exit 1 }
 
       - name: 결과물 올리기
