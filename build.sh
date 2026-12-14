@@ -8,7 +8,7 @@ SDK=/workspace/.android-tools/sdk
 JAVA_HOME_DIR=/workspace/.android-tools/jdk-17.0.21.1+2
 BT=$SDK/build-tools/34.0.0
 AJAR=$SDK/platforms/android-34/android.jar
-OUT="${1:-/workspace/downloads/NaverBlogPoster-v1.3.0.apk}"
+OUT="${1:-/workspace/downloads/NaverBlogPoster-v1.3.1.apk}"
 
 export JAVA_HOME=$JAVA_HOME_DIR
 export PATH=$JAVA_HOME/bin:$PATH
@@ -27,7 +27,7 @@ echo "== 2. 리소스 링크 + assets =="
   --java ../build/apk/gen \
   -A assets \
   --min-sdk-version 23 --target-sdk-version 34 \
-  --version-code 26 --version-name 1.3.0 \
+  --version-code 27 --version-name 1.3.1 \
   --auto-add-overlay \
   ../build/apk/res.zip
 

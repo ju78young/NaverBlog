@@ -70,8 +70,15 @@ public class Uploader {
     private int segIdx;
     private int doneText, doneImages;
     private int baseTextLen, baseImages;
-    private boolean typedFallback;
+    /** 본문 묶음 시도 횟수: 0 붙여넣기 → 1 직접 삽입 → 2 평문 입력. */
+    private int segTry;
     private boolean chooserSeen;
+    /** 이번 파일 선택창에 넘긴 사진 수 / 지금 묶음에서 처리를 끝낸 사진 수. */
+    private int delivered, segImgDone;
+    /** 끝내 넣지 못한 것 — 하나라도 있으면 발행하지 않는다. */
+    private int missText, missImages;
+    private boolean titleMissing;
+    private int statsFails;
     private int imgTapRetries;
     private long imgTapAt;
     private int totalText, totalImages;
@@ -102,8 +109,9 @@ public class Uploader {
         this.reinjectDriver = reinjectDriver;
     }
 
+    /** 저장·발행 결과를 확인하는 동안에도 진행 중으로 본다(터치·새 문서·화면 이동 차단 유지). */
     public boolean isActive() {
-        return running && phase != PH_IDLE && phase != PH_DONE;
+        return running;
     }
 
     public boolean isManualWait() {
@@ -130,8 +138,14 @@ public class Uploader {
         segIdx = 0;
         doneText = 0;
         doneImages = 0;
-        typedFallback = false;
+        segTry = 0;
         chooserSeen = false;
+        delivered = 0;
+        segImgDone = 0;
+        missText = 0;
+        missImages = 0;
+        titleMissing = false;
+        statsFails = 0;
         imgTapRetries = 0;
         imgTapAt = 0;
         editorReloadTried = false;
@@ -158,17 +172,30 @@ public class Uploader {
         listener.onDone(false, "중단했습니다.");
     }
 
-    /** WebView 파일 선택창이 열릴 때 호출. 사진 업로드 대기 중일 때만 대기 중인 사진을 순서대로 넘긴다. */
-    public Uri[] onChooserRequested() {
+    /**
+     * WebView 파일 선택창이 열릴 때 호출. 사진 단계에서만 대기 중인 사진을 순서대로 넘긴다.
+     * multiple 이면 지금 묶음의 남은 사진을 한 번에 넘긴다.
+     */
+    public Uri[] onChooserRequested(boolean multiple) {
         if (!running || images.isEmpty()) return null;
-        if (phase != PH_IMG_FRESH && phase != PH_IMG_LAND && phase != PH_IMG_MANUAL && phase != PH_IMG_BUTTON) {
+        if (phase != PH_IMG_FRESH && phase != PH_IMG_LAND && phase != PH_IMG_MANUAL) {
             Diag.log("자동", "사진 단계 외 파일 선택창 무시 (phase=" + phase + ")");
             return null;
         }
+        if (chooserSeen && phase != PH_IMG_MANUAL) {
+            Diag.log("자동", "이미 사진을 넘겼습니다 — 두 번째 선택창 무시(중복 업로드 방지)");
+            return null;
+        }
+        ContentBuilder.Segment seg = currentSegment();
+        int remain = seg == null ? 1 : Math.max(1, seg.images.size() - segImgDone);
+        int n = multiple ? Math.min(remain, images.size()) : 1;
+        Uri[] out = new Uri[n];
+        java.util.Iterator<Uri> it = images.iterator();
+        for (int i = 0; i < n; i++) out[i] = it.next();
         chooserSeen = true;
-        Uri next = images.peek();
-        Diag.log("자동", "파일 선택창 → 사진 전달: " + (next == null ? "없음" : next.getLastPathSegment()));
-        return new Uri[]{next};
+        delivered = n;
+        Diag.log("자동", "파일 선택창 → 사진 " + n + "장 전달: " + out[0].getLastPathSegment());
+        return out;
     }
 
     // ────────────────────────── 단계 처리 ──────────────────────────
@@ -231,36 +258,7 @@ public class Uploader {
                         h.postDelayed(new Runnable() {
                             @Override
                             public void run() {
-                                js("setTitle(" + quote(plan.title) + ")", new JsCb() {
-                                    @Override
-                                    public void onResult(JSONObject o) {
-                                        if (o.optBoolean("ok")) {
-                                            Diag.log("자동", "제목 입력 완료 (" + o.optString("mode")
-                                                    + ", ph=" + o.optBoolean("phVisible") + ")");
-                                            phase = PH_SEG_PRE;
-                                            schedule(450);
-                                        } else {
-                                            Diag.log("자동", "JS 제목 입력 미반영(" + o.optString("mode")
-                                                    + ", ph=" + o.optBoolean("phVisible") + ") → 클립보드 Ctrl+V 시도");
-                                            try {
-                                                android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                                                        web.getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                                                if (cm != null) {
-                                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("title", plan.title));
-                                                }
-                                                long t = android.os.SystemClock.uptimeMillis();
-                                                web.dispatchKeyEvent(new android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN,
-                                                        android.view.KeyEvent.KEYCODE_V, 0, android.view.KeyEvent.META_CTRL_ON | android.view.KeyEvent.META_CTRL_LEFT_ON));
-                                                web.dispatchKeyEvent(new android.view.KeyEvent(t, t + 30, android.view.KeyEvent.ACTION_UP,
-                                                        android.view.KeyEvent.KEYCODE_V, 0, android.view.KeyEvent.META_CTRL_ON | android.view.KeyEvent.META_CTRL_LEFT_ON));
-                                            } catch (Exception e) {
-                                                Diag.log("자동", "클립보드 Ctrl+V 실패: " + e.getMessage());
-                                            }
-                                            phase = PH_SEG_PRE;
-                                            schedule(600);
-                                        }
-                                    }
-                                });
+                                enterTitle();
                             }
                         }, 250);
                     }
@@ -281,7 +279,7 @@ public class Uploader {
                     nextSegment();
                     return;
                 }
-                js("pasteSegment(" + quote(seg.html) + "," + quote(seg.plain) + ")", new JsCb() {
+                js("pasteSegment(" + quote(seg.html) + "," + quote(seg.plain) + "," + (segTry > 0) + ")", new JsCb() {
                     @Override
                     public void onResult(JSONObject o) {
                         Diag.log("자동", "본문 입력(" + o.optString("strategy") + ") ok=" + o.optBoolean("ok")
@@ -298,27 +296,29 @@ public class Uploader {
                     @Override
                     public void onResult(JSONObject o) {
                         int len = o.optInt("textLength");
-                        if (len > baseTextLen + 1) {
+                        if (len > baseTextLen) {
                             Diag.log("자동", "본문 " + (segIdx + 1) + "번째 묶음 들어감 (" + len + "자)");
                             doneText++;
                             prog();
                             segIdx++;
                             phase = PH_SEG_PRE;
                             schedule(400);
-                        } else if (past()) {
-                            if (!typedFallback) {
-                                typedFallback = true;
-                                phase = PH_SEG_TYPE;
-                                schedule(200);
-                            } else {
-                                Diag.log("자동", "본문 묶음을 넣지 못했습니다 — 건너뜁니다.");
-                                typedFallback = false;
-                                segIdx++;
-                                phase = PH_SEG_PRE;
-                                schedule(300);
-                            }
-                        } else {
+                        } else if (!past()) {
                             schedule(700);
+                        } else if (segTry == 0) {
+                            segTry = 1;
+                            phase = PH_SEG_PASTE;
+                            schedule(200);
+                        } else if (segTry == 1) {
+                            segTry = 2;
+                            phase = PH_SEG_TYPE;
+                            schedule(200);
+                        } else {
+                            Diag.log("자동", "본문 묶음을 넣지 못했습니다 — 건너뜁니다.");
+                            missText++;
+                            segIdx++;
+                            phase = PH_SEG_PRE;
+                            schedule(300);
                         }
                     }
                 });
@@ -339,6 +339,8 @@ public class Uploader {
             case PH_IMG_BUTTON:
                 // 1) 본문 끝에 커서를 두고 사진 버튼을 확인한다(이때 키보드가 올라와 화면이 밀릴 수 있다).
                 imgTapRetries = 0;
+                chooserSeen = false;
+                delivered = 0;
                 js("imageButton()", new JsCb() {
                     @Override
                     public void onResult(JSONObject o) {
@@ -357,11 +359,18 @@ public class Uploader {
                 // 2) 좌표를 다시 재서 바로 누른다.
                 phase = PH_IMG_LAND;
                 deadline = SystemClock.uptimeMillis() + 70000;
-                chooserSeen = false;
                 imgTapAt = SystemClock.uptimeMillis();
+                if (chooserSeen) {
+                    schedule(300);
+                    return;
+                }
                 js("imageRectOnly()", new JsCb() {
                     @Override
                     public void onResult(JSONObject o) {
+                        if (chooserSeen) {
+                            schedule(300);
+                            return;
+                        }
                         if (!o.optBoolean("ok")) {
                             switchToManual("사진 버튼을 자동으로 누르지 못했습니다. 화면에서 사진(🖼) 버튼을 눌러 주세요.");
                             return;
@@ -384,7 +393,7 @@ public class Uploader {
                         if (now > baseImages) {
                             Diag.log("자동", "사진 " + (doneImages + 1) + "장 올라감 (사진 요소 " + now + "개)");
                             phase = PH_IMG_CONFIRM;
-                            schedule(300);
+                            schedule(delivered > 1 ? 2500 : 300);
                             return;
                         }
                         if (!chooserSeen && SystemClock.uptimeMillis() - imgTapAt > 3800) {
@@ -400,7 +409,7 @@ public class Uploader {
                         }
                         if (past()) {
                             Diag.log("자동", "사진 업로드 대기 시간 초과 — 다음으로 넘어갑니다.");
-                            finishImage();
+                            finishImage(false);
                             return;
                         }
                         schedule(900);
@@ -421,7 +430,7 @@ public class Uploader {
                         }
                         if (past()) {
                             Diag.log("자동", "사진을 건너뜁니다.");
-                            finishImage();
+                            finishImage(false);
                             return;
                         }
                         status("사진 " + (doneImages + 1) + "/" + totalImages + " — 화면에서 사진 버튼을 눌러 주세요", percent());
@@ -436,7 +445,7 @@ public class Uploader {
                     public void onResult(JSONObject o) {
                         if (o.optBoolean("ok")) tap(o);
                         Diag.log("자동", "사진 첨부 확인 " + (o.optBoolean("ok") ? "탭" : "팝업 없음"));
-                        finishImage();
+                        finishImage(true);
                     }
                 });
                 break;
@@ -446,12 +455,20 @@ public class Uploader {
                 js("saveButton()", new JsCb() {
                     @Override
                     public void onResult(JSONObject o) {
-                        boolean tapped = o.optBoolean("ok") && tap(o);
+                        final boolean tapped = (o.optBoolean("ok") && tap(o)) || o.optBoolean("clicked");
                         Diag.log("자동", "임시저장 " + (tapped ? "탭 완료" : ("실패: " + o.optString("error"))));
                         phase = PH_DONE;
                         h.postDelayed(new Runnable() {
                             @Override
                             public void run() {
+                                String missing = missingText();
+                                if (!missing.isEmpty()) {
+                                    done(false, missing + " 빠졌습니다. "
+                                            + ("draft".equals(settings.publishTarget()) ? "" : "그래서 발행하지 않았습니다. ")
+                                            + (tapped ? "임시저장은 눌렀으니 웹 화면에서 확인해 주세요."
+                                            : "임시저장 버튼도 찾지 못했습니다. 웹 화면에서 직접 저장해 주세요."));
+                                    return;
+                                }
                                 done(tapped, tapped
                                         ? "임시저장을 눌렀습니다. 아래 화면에서 저장 여부를 확인해 주세요."
                                         : "임시저장 버튼을 찾지 못했습니다. 화면에서 직접 저장해 주세요.");
@@ -468,6 +485,10 @@ public class Uploader {
                     public void onResult(JSONObject o) {
                         boolean tapped = o.optBoolean("ok") && tap(o);
                         Diag.log("자동", "발행 패널 열기 " + (tapped ? "탭" : ("실패: " + o.optString("error"))));
+                        if (!tapped && !o.optBoolean("clicked")) {
+                            done(false, "발행 버튼을 찾지 못했습니다. 웹 화면에서 직접 발행해 주세요.");
+                            return;
+                        }
                         phase = PH_PUB_VIS;
                         schedule(2500);
                     }
@@ -483,7 +504,12 @@ public class Uploader {
                         boolean ok = o.optBoolean("ok");
                         if (ok) tap(o);
                         Diag.log("자동", "공개 범위(" + (priv ? "비공개" : "전체공개") + ") "
-                                + (ok ? "선택 탭" : "항목 못 찾음 — 기본값 유지"));
+                                + (ok ? "선택 탭" : "항목 못 찾음"));
+                        if (!ok && priv) {
+                            done(false, "'비공개' 항목을 찾지 못해 발행하지 않았습니다(전체공개로 올라가는 것을 막기 위해). "
+                                    + "웹 화면에서 비공개를 직접 고른 뒤 [발행]을 눌러 주세요.");
+                            return;
+                        }
                         phase = PH_PUB_CONFIRM;
                         schedule(1500);
                     }
@@ -502,7 +528,7 @@ public class Uploader {
                     @Override
                     public void onResult(JSONObject o) {
                         boolean ok = o.optBoolean("ok");
-                        boolean tapped = ok && tap(o);
+                        boolean tapped = (ok && tap(o)) || o.optBoolean("clicked");
                         Diag.log("자동", "발행 확인 버튼 (" + o.optString("sel") + " / " + o.optString("btnText")
                                 + ") dis=" + o.optBoolean("disabled", false) + " tap=" + tapped);
                         String lyr = o.optString("layer", "");
@@ -518,6 +544,81 @@ public class Uploader {
             default:
                 break;
         }
+    }
+
+    /** 제목 넣기 → 늦게 반영되는지 확인 → 직접 삽입 → Ctrl+V 순서. 반영을 확인하기 전에는 다시 넣지 않는다. */
+    private void enterTitle() {
+        js("setTitle(" + quote(plan.title) + ")", new JsCb() {
+            @Override
+            public void onResult(JSONObject o) {
+                if (o.optBoolean("ok")) {
+                    titleDone("제목 입력 완료 (" + o.optString("mode") + ")");
+                    return;
+                }
+                verifyTitle(new Runnable() {
+                    @Override
+                    public void run() {
+                        js("setTitle(" + quote(plan.title) + ",true)", new JsCb() {
+                            @Override
+                            public void onResult(JSONObject o2) {
+                                if (o2.optBoolean("ok")) {
+                                    titleDone("제목 직접 삽입 완료 (" + o2.optString("mode") + ")");
+                                } else {
+                                    pasteTitleByKey();
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    private void verifyTitle(final Runnable otherwise) {
+        h.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!running) return;
+                js("titleIs(" + quote(plan.title) + ")", new JsCb() {
+                    @Override
+                    public void onResult(JSONObject o) {
+                        if (o.optBoolean("ok")) titleDone("제목 입력 확인");
+                        else otherwise.run();
+                    }
+                });
+            }
+        }, 900);
+    }
+
+    private void pasteTitleByKey() {
+        Diag.log("자동", "JS 제목 입력 미반영 → 클립보드 Ctrl+V 시도");
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    web.getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("title", plan.title));
+            }
+            long t = android.os.SystemClock.uptimeMillis();
+            web.dispatchKeyEvent(new android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_V, 0, android.view.KeyEvent.META_CTRL_ON | android.view.KeyEvent.META_CTRL_LEFT_ON));
+            web.dispatchKeyEvent(new android.view.KeyEvent(t, t + 30, android.view.KeyEvent.ACTION_UP,
+                    android.view.KeyEvent.KEYCODE_V, 0, android.view.KeyEvent.META_CTRL_ON | android.view.KeyEvent.META_CTRL_LEFT_ON));
+        } catch (Exception e) {
+            Diag.log("자동", "클립보드 Ctrl+V 실패: " + e.getMessage());
+        }
+        verifyTitle(new Runnable() {
+            @Override
+            public void run() {
+                titleMissing = true;
+                titleDone("제목을 확인하지 못했습니다");
+            }
+        });
+    }
+
+    private void titleDone(String note) {
+        Diag.log("자동", note);
+        phase = PH_SEG_PRE;
+        schedule(450);
     }
 
     private void dismissPopupsThenTitle() {
@@ -569,13 +670,23 @@ public class Uploader {
         js("stats()", new JsCb() {
             @Override
             public void onResult(JSONObject o) {
+                // 상태를 못 읽었는데 0으로 잡으면 다음 확인이 무조건 "성공"이 된다.
+                if (!o.has("textLength")) {
+                    if (++statsFails > 15) {
+                        fail("편집기 상태를 읽지 못했습니다. [글쓰기 열기]로 화면을 연 뒤 다시 시도하세요.");
+                    } else {
+                        schedule(700);
+                    }
+                    return;
+                }
+                statsFails = 0;
                 baseTextLen = o.optInt("textLength");
                 baseImages = Math.max(o.optInt("imageComponents"), 0);
                 ContentBuilder.Segment seg = currentSegment();
                 if (seg != null && seg.isImage()) {
                     phase = PH_IMG_BUTTON;
                 } else {
-                    typedFallback = false;
+                    segTry = 0;
                     phase = PH_SEG_PASTE;
                     status("본문 넣는 중…", percent());
                 }
@@ -584,14 +695,31 @@ public class Uploader {
         });
     }
 
-    private void finishImage() {
-        doneImages++;
-        if (!images.isEmpty()) images.poll();
+    /** 넘긴 사진 수만큼 대기열에서 빼고, 묶음의 사진이 남았으면 같은 묶음에서 계속한다. */
+    private void finishImage(boolean landed) {
+        int n = Math.max(1, delivered);
+        if (landed) doneImages += n;
+        else missImages += n;
+        for (int i = 0; i < n && !images.isEmpty(); i++) images.poll();
+        delivered = 0;
+        chooserSeen = false;
+        ContentBuilder.Segment seg = currentSegment();
+        segImgDone += n;
+        if (seg == null || segImgDone >= seg.images.size()) {
+            segIdx++;
+            segImgDone = 0;
+        }
         prog();
-        segIdx++;
-        typedFallback = false;
         phase = PH_SEG_PRE;
         schedule(500);
+    }
+
+    private String missingText() {
+        String s = "";
+        if (titleMissing) s = "제목이";
+        if (missText > 0) s = (s.isEmpty() ? "" : s + "·") + "본문 " + missText + "묶음이";
+        if (missImages > 0) s = (s.isEmpty() ? "" : s.replaceAll("이$", "·")) + "사진 " + missImages + "장이";
+        return s;
     }
 
     /**
@@ -690,6 +818,7 @@ public class Uploader {
         status("글쓰기 화면 다시 여는 중…", 4);
         try {
             if (web == null) return false;
+            web.evaluateJavascript("window.__nbpStale=1", null);
             web.loadUrl(settings.editorUrl());
         } catch (Exception e) {
             Diag.log("자동", "글쓰기 화면 다시 열기 실패: " + e);
@@ -713,13 +842,15 @@ public class Uploader {
         deadline = SystemClock.uptimeMillis() + 120000;
         status(message, percent());
         Diag.log("자동", message);
+        schedule(1200);   // 사용자가 누른 사진이 들어갔는지 계속 확인한다
     }
 
     private void finishAll() {
         phase = PH_DONE;
         status("마무리 중…", 92);
         String target = settings.publishTarget();
-        if ("draft".equals(target)) {
+        // 빠진 것이 있으면 발행하지 않고 임시저장만 한다.
+        if ("draft".equals(target) || !missingText().isEmpty()) {
             phase = PH_SAVE;
             schedule(400);
         } else {
@@ -773,6 +904,7 @@ public class Uploader {
     }
 
     private void done(boolean ok, String msg) {
+        if (!running) return;
         running = false;
         h.removeCallbacksAndMessages(null);
         status(ok ? "완료" : "확인 필요", ok ? 100 : percent());
@@ -781,6 +913,7 @@ public class Uploader {
     }
 
     private void fail(String msg) {
+        if (!running) return;
         running = false;
         h.removeCallbacksAndMessages(null);
         status("멈춤 — " + msg, 0);
@@ -795,11 +928,26 @@ public class Uploader {
         }
         String expr = "JSON.stringify((function(){try{return NBP." + fn
                 + ";}catch(e){return {ok:false,error:('JS: '+e)};}})())";
+        // 중단·완료 뒤에 도착한 응답은 버리고(뒤늦은 탭 방지), 응답이 안 오면 10초 뒤 빈 결과로 이어 간다.
+        final boolean[] answered = {false};
+        final Runnable timeout = new Runnable() {
+            @Override
+            public void run() {
+                if (answered[0] || !running) return;
+                answered[0] = true;
+                Diag.log("자동", "웹 화면 응답 없음 — 다시 진행합니다");
+                cb.onResult(new JSONObject());
+            }
+        };
+        if (cb != null) h.postDelayed(timeout, 10000);
         web.evaluateJavascript(expr, new ValueCallback<String>() {
             @Override
             public void onReceiveValue(String value) {
+                if (cb == null || answered[0] || !running) return;
+                answered[0] = true;
+                h.removeCallbacks(timeout);
                 JSONObject o = parseObject(value);
-                if (cb != null) cb.onResult(o == null ? new JSONObject() : o);
+                cb.onResult(o == null ? new JSONObject() : o);
             }
         });
     }

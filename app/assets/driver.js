@@ -5,7 +5,7 @@
  * - 모든 함수는 결과를 JSON 으로 돌려주고, 자세한 로그는 NBPAndroid.log 로 보낸다.
  */
 (function () {
-  var VERSION = 5;
+  var VERSION = 6;
   if (window.NBP && window.NBP.__v === VERSION) return VERSION;
 
   function log(m) {
@@ -137,7 +137,13 @@
       out.imageComponents = d.querySelectorAll('.se-component-image, .se-module-image').length;
       out.imgTags = d.querySelectorAll('img').length;
       var root = d.querySelector('.se-main-container') || d.body;
-      if (root) out.textLength = (root.innerText || '').length;
+      if (root) {
+        // 안내 문구(placeholder)는 빼고 센다 — 첫 입력 때 사라지며 글자 수가 오히려 줄어든다.
+        var len = (root.innerText || '').length;
+        var phs = root.querySelectorAll('.se-placeholder');
+        for (var p = 0; p < phs.length; p++) len -= (phs[p].innerText || '').length;
+        out.textLength = Math.max(0, len);
+      }
     } catch (e) { }
     return out;
   }
@@ -243,6 +249,8 @@
     ping: function () { return { ok: true, v: VERSION, url: location.href }; },
 
     ready: function () {
+      // 새 글쓰기 화면을 여는 중이면 곧 사라질 옛 화면에는 쓰지 않는다.
+      if (window.__nbpStale) return { ok: false, stale: true, url: location.href };
       var t = bodyTarget();
       var title = firstMatch(SEL_TITLE);
       var imgBtn = firstMatch(SEL_IMAGE);
@@ -266,7 +274,16 @@
       return tapInfo(m, 'titleTap');
     },
 
-    setTitle: function (title) {
+    titleIs: function (title) {
+      var m = firstMatch(SEL_TITLE);
+      if (!m) return { ok: false };
+      var norm = function (s) { return String(s || '').replace(/\s+/g, ' ').trim(); };
+      var now = m.el.value !== undefined && m.el.value !== null ? m.el.value : (m.el.innerText || m.el.textContent);
+      var ph = m.el.querySelector('.se-placeholder');
+      return { ok: !(ph && visible(ph)) && norm(now).indexOf(norm(title)) >= 0 };
+    },
+
+    setTitle: function (title, skipPaste) {
       var m = firstMatch(SEL_TITLE);
       if (!m) return { ok: false, error: '제목 칸을 찾지 못했습니다', tried: SEL_TITLE };
       var el = m.el, d = m.doc;
@@ -299,7 +316,7 @@
       } catch (e) { log('제목 선택 실패: ' + e.message); }
       var now = '', strategy = 'none';
       // 1) 합성 paste 이벤트
-      try {
+      if (!skipPaste) try {
         var dt = new DataTransfer();
         dt.setData('text/plain', title);
         var ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
@@ -307,6 +324,8 @@
         (d.activeElement || el).dispatchEvent(ev);
         now = titleText();
         if (now.indexOf(title) >= 0) strategy = 'paste';
+        // 에디터가 붙여넣기를 가져갔으면 늦게 반영될 수 있다 — 여기서 또 넣으면 두 번 들어간다.
+        else if (ev.defaultPrevented) return { ok: false, pending: true, mode: 'paste', sel: m.sel, frame: m.frame };
       } catch (e) { log('제목 paste 실패: ' + e.message); }
       // 2) execCommand('insertText')
       if (now.indexOf(title) < 0) {
@@ -333,7 +352,7 @@
       };
     },
 
-    pasteSegment: function (html, plain) {
+    pasteSegment: function (html, plain, skipPaste) {
       var t = bodyTarget();
       if (!t) return { ok: false, error: '본문 영역을 찾지 못했습니다' };
       var el = t.el, d = t.doc;
@@ -347,27 +366,26 @@
       } catch (e) { }
       var before = statsOf(d);
       var strategy = 'none';
-      var dispatched = false;
-      // 1) 붙여넣기 이벤트 (서식·표가 가장 잘 살아남는 경로)
-      try {
-        var dt = new DataTransfer();
-        dt.setData('text/html', html);
-        dt.setData('text/plain', plain || '');
-        var ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
-        try { Object.defineProperty(ev, 'clipboardData', { value: dt }); } catch (e) { }
-        var tgt = d.activeElement || el;
-        tgt.dispatchEvent(ev);
-        if (tgt !== el) el.dispatchEvent(ev);
-        dispatched = true;
-        strategy = 'paste';
-      } catch (e) { log('paste 이벤트 실패: ' + e.message); }
-
-      var after = statsOf(d);
-      if (!dispatched || after.textLength <= before.textLength) {
-        strategy = 'insertHTML';
-        try { d.execCommand('insertHTML', false, html); } catch (e) { log('insertHTML 실패: ' + e.message); }
-        after = statsOf(d);
+      // 1) 붙여넣기 이벤트 (서식·표가 가장 잘 살아남는 경로) — 한 번만 보낸다
+      if (!skipPaste) {
+        try {
+          var dt = new DataTransfer();
+          dt.setData('text/html', html);
+          dt.setData('text/plain', plain || '');
+          var ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+          try { Object.defineProperty(ev, 'clipboardData', { value: dt }); } catch (e) { }
+          var tgt = d.activeElement || el;
+          tgt.dispatchEvent(ev);
+          // 포커스가 본문 밖에 있어 아무도 안 받았을 때만 본문에 직접 보낸다.
+          if (!ev.defaultPrevented && tgt !== el) el.dispatchEvent(ev);
+          // 에디터가 가져갔으면 앱이 반영을 기다린다(바로 대체 입력을 하면 본문이 중복된다).
+          if (ev.defaultPrevented) return { ok: true, strategy: 'paste', before: before, after: statsOf(d), frame: t.frame };
+        } catch (e) { log('paste 이벤트 실패: ' + e.message); }
       }
+
+      strategy = 'insertHTML';
+      try { d.execCommand('insertHTML', false, html); } catch (e) { log('insertHTML 실패: ' + e.message); }
+      var after = statsOf(d);
       if (after.textLength <= before.textLength) {
         strategy = 'insertText';
         try { d.execCommand('insertText', false, plain || ''); } catch (e) { log('insertText 실패: ' + e.message); }
@@ -508,7 +526,8 @@
                    dpr: (window.devicePixelRatio || 1) };
         }
       }
-      var words = priv ? ['비공개', '나만보기', '나만 보기'] : ['전체공개', '전체 공개', '공개'];
+      // '공개'만으로 찾으면 '비공개'도 걸린다.
+      var words = priv ? ['비공개', '나만보기', '나만 보기'] : ['전체공개', '전체 공개'];
       var m = findByText(words, ['confirm', 'publish']);
       if (!m) return { ok: false, error: '공개 범위 항목을 찾지 못했습니다' };
       try { m.el.click(); } catch (e) { }

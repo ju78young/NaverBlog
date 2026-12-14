@@ -120,7 +120,7 @@ public class MainActivity extends Activity {
                 if (logTail != null) logTail.setText(Diag.tailText(3));
             }
         });
-        String ver = "1.3.0";
+        String ver = "1.3.1";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
@@ -224,6 +224,7 @@ public class MainActivity extends Activity {
         btnLogin.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (busy()) return;
                 awaitingLoginReturn = true;
                 showWebLayer();
                 webTitle.setText("네이버 로그인");
@@ -254,6 +255,7 @@ public class MainActivity extends Activity {
         btnOpenEditor.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (busy()) return;
                 awaitingLoginReturn = false;
                 showWebLayer();
                 web.loadUrl(settings.editorUrl());
@@ -264,6 +266,7 @@ public class MainActivity extends Activity {
         btnReload.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (busy()) return;
                 web.reload();
             }
         });
@@ -326,6 +329,13 @@ public class MainActivity extends Activity {
                 showLog();
             }
         });
+    }
+
+    /** 자동 입력 중이면 알려 주고 true — 화면을 다시 열면 넣던 내용이 사라진다. */
+    private boolean busy() {
+        if (uploader == null || !uploader.isActive()) return false;
+        toast("자동 입력 중입니다. 멈추려면 [⏹ 작성 포기]를 눌러 주세요.");
+        return true;
     }
 
     private void restoreUi() {
@@ -454,12 +464,19 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                              FileChooserParams params) {
                 if (uploader != null && uploader.isActive()) {
-                    Uri[] auto = uploader.onChooserRequested();
+                    Uri[] auto = uploader.onChooserRequested(
+                            params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                     if (auto != null && auto.length > 0) {
                         callback.onReceiveValue(auto);
                         return true;
                     }
+                    if (!uploader.isManualWait()) {
+                        callback.onReceiveValue(null);   // 자동 입력 중에 시스템 선택창이 튀어나오지 않게
+                        return true;
+                    }
                 }
+                // 앞선 선택창에 답하지 않으면 WebView 가 다음 선택창을 열지 않는다.
+                if (pendingChooser != null) pendingChooser.onReceiveValue(null);
                 pendingChooser = callback;
                 try {
                     Intent intent = params.createIntent();
@@ -675,6 +692,9 @@ public class MainActivity extends Activity {
             Uri u = (Uri) intent.getParcelableExtra(Intent.EXTRA_STREAM);
             if (u == null) u = intent.getData();
             if (u != null) loadDocx(u, null);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            ArrayList<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (list != null && !list.isEmpty()) loadDocx(list.get(0), null);
         }
     }
 
@@ -823,6 +843,8 @@ public class MainActivity extends Activity {
         }
 
         // 이전 자동 입력이 남긴 내용 위에 덧붙지 않도록 새 글쓰기 화면을 다시 연다.
+        // 새 화면이 뜨기 전의 옛 화면에 입력하지 않도록 표시를 남긴다.
+        web.evaluateJavascript("window.__nbpStale=1", null);
         web.loadUrl(settings.editorUrl());
         List<Uri> uris = new ArrayList<Uri>();
         for (ContentBuilder.Segment s : plan.segments) {
@@ -1020,6 +1042,7 @@ public class MainActivity extends Activity {
                         settings.setBlogId(blogId.getText().toString().trim());
                         settings.setPcMode(pc.isChecked());
                         settings.setGroupImages(group.isChecked());
+                        if (busy()) return;   // 입력 중에는 설정만 저장하고 화면은 그대로 둔다
                         applyUserAgent();
                         loadStartPage();
                         toast("설정을 저장했습니다. 블로그: " + settings.blogId());
